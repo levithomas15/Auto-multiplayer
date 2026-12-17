@@ -48,7 +48,7 @@ claude-share{--claude-color:#ffe9c4;--claude-background:#06232acc;--claude-radiu
 </style>
 <div id="menu" class="lay" hidden><h1>Küstenrausch</h1>
 <div><div class="go"><button id="bRace">Rennen</button><button id="bFree">Freie Fahrt</button><button id="bEdit">Figur &amp; Auto</button></div></div>
-<div class="foot"><div class="seg" id="sTrk" role="group" aria-label="Rennstrecke"></div><div class="seg" id="sTime" role="group" aria-label="Tageszeit"></div><div class="seg" id="sQ" role="group" aria-label="Grafik"></div></div></div>
+<div class="foot"><div class="seg" id="sMap" role="group" aria-label="Karte"></div><div class="seg" id="sTrk" role="group" aria-label="Rennstrecke"></div><div class="seg" id="sTime" role="group" aria-label="Tageszeit"></div><div class="seg" id="sQ" role="group" aria-label="Grafik"></div></div></div>
 
 <style>
 #edit{pointer-events:none;display:flex;align-items:stretch;justify-content:flex-end;padding:0}
@@ -3924,13 +3924,12 @@ three/build/three.module.js:
    * SPDX-License-Identifier: MIT
    *)
 */
-
 </script><script>
 /* Küstenrausch – Welt: Rauschen, Insel, Straße, Himmel, Wasser, Pflanzen, Requisiten */
 'use strict';
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem('kr_'+k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem('kr_'+k,JSON.stringify(v))}catch{}}};
 const coarse=matchMedia('(pointer:coarse)').matches;
-let Q=clamp0(store.get('q',coarse?1:2));function clamp0(x){return Math.max(0,Math.min(2,x|0))}
+let Q=clamp0(store.get('q',coarse?1:2));const MAP=store.get('map',0)===1?1:0;/* 0 = Küste, 1 = Vulkaninsel */function clamp0(x){return Math.max(0,Math.min(2,x|0))}
 const HID=[],DYN=[];/* ausgeblendet in Spiegelungen / beweglich */
 const PI=Math.PI,TAU=PI*2,V3=THREE.Vector3,C3=THREE.Color;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,lerp=(a,b,t)=>a+(b-a)*t,sstep=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
@@ -3963,10 +3962,16 @@ function makeTextures(){
 
 /* ---------- Insel & Strecke ---------- */
 const WS=1200,GN=513,CELL=WS/(GN-1),HW=6.2;
-const shoreR=a=>400+24*Math.sin(2*a+.6)+16*Math.sin(3*a+2)-150*Math.exp(-((angd(a,0)/.27)**2));
+const shoreR=MAP?a=>410+22*Math.sin(2*a+1.3)+16*Math.sin(3*a+.4)+10*Math.sin(5*a+2):a=>400+24*Math.sin(2*a+.6)+16*Math.sin(3*a+2)-150*Math.exp(-((angd(a,0)/.27)**2));
 const atA=(a,ins)=>{const r=shoreR(a)-ins;return[Math.cos(a)*r,Math.sin(a)*r]};
+/* Vulkaninsel: Kegel mit Krater, Straße über den Pass an der Nordflanke */
+const VX=20,VZ=-30,VH=112,VR=310,VC=42;
+function volc(x,z,n){const r=Math.hypot(x-VX,z-VZ),an=Math.atan2(z-VZ,x-VX);let c=VH*Math.max(0,1-r/VR)**1.25;if(n!==undefined)c*=1+(.07*Math.sin(an*13+n*5)+(n-.5)*.16)*sstep(VC,VC+40,r);const rim=VH*(1-VC/VR)**1.25,bowl=rim-30*(1-(r/VC)**2);return r<VC?lerp(bowl,c,sstep(VC-8,VC,r)):c}
+function base1(x,z,n,d){const a=Math.atan2(z,x),aa=a<0?a+TAU:a;const cl=sstep(2.5,3.05,aa)*(1-sstep(5.9,6.2,aa));
+  const b=d<0?Math.max(d*.052,-14):Math.min(d*.058,2.3)+sstep(28,62,d)*(n*2.4)+sstep(60,130,d)*5;const c=d<0?Math.max(d*.32,-14):sstep(2,34,d)*(13+10*n)+d*.04;return lerp(b,c,cl)}
+const RP1=[[.9,56,3.4],[1.3,55,3.4],[1.7,54,3.4],[2.1,56,3.4],[2.5,62,4.6],[2.85,84,10],[3.2,128,17],[3.55,176,24],[3.9,214,31],[4.25,236,37.5],[4.6,242,42],[4.95,232,40.5],[5.3,202,34.5],[5.65,164,26.5],[6.0,122,18],[.05,86,10],[.45,64,4.8]];
 const RP=[[1.0,58,3.4],[1.28,46,2.9],[1.6,44,2.8],[1.92,50,3],[2.22,62,3.6],[2.52,52,6],[2.85,62,13],[3.15,104,22],[3.4,150,31],[3.68,118,36],[3.9,70,35],[4.2,78,33],[4.45,128,36],[4.75,120,31],[5.05,66,24],[5.35,52,18],[5.62,50,14.5]];
-const roadCurve=(()=>{const p=RP.map(([a,i,h])=>{const[x,z]=atA(a,i);return new V3(x,h,z)});
+const roadCurve=MAP?(()=>{const p=RP1.map(([a,i,h])=>{const[x,z]=atA(a,i);return new V3(x,h,z)});return new THREE.CatmullRomCurve3(p,true,'centripetal')})():(()=>{const p=RP.map(([a,i,h])=>{const[x,z]=atA(a,i);return new V3(x,h,z)});
   const A=atA(5.84,40),B=atA(.46,42);for(const t of[0,.33,.67,1])p.push(new V3(lerp(A[0],B[0],t)+Math.sin(t*PI)*16,lerp(13.6,10.2,t)+Math.sin(t*PI)*1.2,lerp(A[1],B[1],t)));
   const[x,z]=atA(.75,54);p.push(new V3(x,5,z));return new THREE.CatmullRomCurve3(p,true,'centripetal')})();
 const RN=1200,RLEN=roadCurve.getLength(),RS=RLEN/RN;roadCurve.arcLengthDivisions=3000;roadCurve.updateArcLengths();
@@ -3976,7 +3981,7 @@ const R={x:new Float32Array(RN),y:new Float32Array(RN),z:new Float32Array(RN),tx
   for(let i=0;i<RN;i++){const a=(i+1)%RN,b=(i+RN-1)%RN,dx=R.x[a]-R.x[b],dz=R.z[a]-R.z[b],l=Math.hypot(dx,dz);R.tx[i]=dx/l;R.tz[i]=dz/l}
   for(let i=0;i<RN;i++){const a=(i+4)%RN,b=(i+RN-4)%RN;R.k[i]=(R.tz[b]*R.tx[a]-R.tx[b]*R.tz[a])/(8*RS)} // + = Linkskurve
   for(let k=0;k<6;k++){const c=R.k.slice();for(let i=0;i<RN;i++)R.k[i]=(c[(i+RN-2)%RN]+c[i]+c[(i+2)%RN])/3}
-  for(let i=0;i<RN;i++){const r=Math.hypot(R.x[i],R.z[i]),a=Math.atan2(R.z[i],R.x[i]);const ins=shoreR(a)-r;if(ins<32&&Math.abs(a)<.6)R.br[i]=1}
+  for(let i=0;i<RN;i++){const r=Math.hypot(R.x[i],R.z[i]),a=Math.atan2(R.z[i],R.x[i]);const ins=shoreR(a)-r;if(!MAP&&ins<32&&Math.abs(a)<.6)R.br[i]=1}
   for(let i=0;i<RN;i++){const a=Math.atan2(R.z[i],R.x[i]),aa=a<0?a+TAU:a;let n=0;for(let j=-5;j<6;j++)n|=R.br[(i+j+RN)%RN];R.rail[i]=n||(aa>2.75&&aa<5.75)?1:0}
 })();
 /* Nachschlagetabelle: nächster Straßenpunkt */
@@ -3994,8 +3999,9 @@ function roadAt(s,lat,o){s=((s%RLEN)+RLEN)%RLEN;const f=s/RS,i=Math.floor(f)%RN,
 
 const H=new Float32Array(GN*GN),GM=new Float32Array(GN*GN),RM=new Float32Array(GN*GN),RD=new Float32Array(GN*GN);
 /* Stadt-Funktionen (cityD, connD, offH, rd …) stehen in city.js */
-const inland=(x,z)=>shoreR(Math.atan2(z,x))-Math.hypot(x,z);
-function rawH(x,z){let a=Math.atan2(z,x);const aa=a<0?a+TAU:a;const d=inland(x,z)+(fbm(x*.02+9,z*.02+4,3)-.5)*14;
+function inland(x,z){return shoreR(Math.atan2(z,x))-Math.hypot(x,z)}
+function rawH1(x,z){const d=inland(x,z)+(fbm(x*.02+9,z*.02+4,3)-.5)*14,n=fbm(x*.03,z*.03,4);let h=base1(x,z,n,d)+sstep(60,150,d)*(n-.5)*9;const v=volc(x,z,n)*sstep(0,70,d);return Math.max(h,v)}
+function rawH(x,z){if(MAP)return rawH1(x,z);let a=Math.atan2(z,x);const aa=a<0?a+TAU:a;const d=inland(x,z)+(fbm(x*.02+9,z*.02+4,3)-.5)*14;
   const cl=sstep(2.5,3.05,aa)*(1-sstep(5.9,6.2,aa));const bay=Math.max(sstep(5.75,6.1,aa),1-sstep(.4,.7,aa));
   const n=fbm(x*.03,z*.03,4),n2=fbm(x*.012+40,z*.012+7,4);
   let b=d<0?Math.max(d*.052,-14):Math.min(d*.058,2.3)+sstep(28,62,d)*(n*2.4)+sstep(60,130,d)*5;
@@ -4008,7 +4014,7 @@ function buildHeights(){
     if(r.i>=0){if(R.br[r.i]){if(r.d<HW+6)h=Math.min(h,r.y-1.2)}else{const w=sstep(HW+2.6,HW+26,r.d);h=lerp(r.y-.32,h,w)}}const cn=connAt(x,z);if(cn){const dd=Math.abs(x-cn.x),yy=connY(cn,x,z)-.3;h=lerp(yy,h,sstep(CW+3.4,CW+20,dd));RD[q]=Math.min(RD[q],dd+1.4)}if(cityD(x,z)<=2)h=CY-.3;RD[q]=Math.min(RD[q],cityD(x,z)+1);H[q]=h}
   for(let j=0,q=0;j<GN;j++)for(let i=0;i<GN;i++,q++){const x=i*CELL-WS/2,z=j*CELL-WS/2,a=H[j*GN+Math.min(i+1,GN-1)]-H[j*GN+Math.max(i-1,0)],b=H[Math.min(j+1,GN-1)*GN+i]-H[Math.max(j-1,0)*GN+i],sl=Math.hypot(a,b)/(2*CELL);
     const nn=fbm(x*.05,z*.05,3);const rk=sstep(.52,.95,sl+(nn-.5)*.35);const d=inland(x,z),aa=(Math.atan2(z,x)+TAU)%TAU,cl=aa>2.65&&aa<6?1:0;
-    RM[q]=rk;GM[q]=clamp(sstep(cl?14:58,cl?30:84,d+(nn-.5)*46)*sstep(2.2,4,H[q])*(1-rk)*sstep(HW+1,HW+4.5,RD[q]+(nn-.5)*4),0,1)}
+    if(MAP){const vh=sstep(46,72,H[q]+(nn-.5)*16);RM[q]=Math.max(rk,vh*.55);GM[q]=clamp(sstep(cl?14:58,cl?30:84,d+(nn-.5)*46)*sstep(2.2,4,H[q])*(1-rk)*(1-vh)*sstep(HW+1,HW+4.5,RD[q]+(nn-.5)*4),0,1);continue}RM[q]=rk;GM[q]=clamp(sstep(cl?14:58,cl?30:84,d+(nn-.5)*46)*sstep(2.2,4,H[q])*(1-rk)*sstep(HW+1,HW+4.5,RD[q]+(nn-.5)*4),0,1)}
 }
 function bil(A,x,z){let u=(x+WS/2)/CELL,v=(z+WS/2)/CELL;if(u<0||v<0||u>=GN-1||v>=GN-1)return A===H?-14:0;const i=u|0,j=v|0,fx=u-i,fz=v-j,q=j*GN+i;return(A[q]*(1-fx)+A[q+1]*fx)*(1-fz)+(A[q+GN]*(1-fx)+A[q+GN+1]*fx)*fz}
 const terrH=(x,z)=>bil(H,x,z);
@@ -4073,6 +4079,7 @@ function buildTerrain(scene,step){
    rgh=mix(.95,.22,wet*(1.-K)*(1.-G));float shn=smoothstep(.34,.05,h)*wet;rgh=mix(rgh,.07,shn*(1.-K));
    nP.xz=mix(rip*(1.-wet*.85)+gr*(1.-wet*.6),(m3.rg-.5)*.9*nr+(m1.rg-.5)*.7,max(G,K));nP.xz*=mix(1.,.45,smoothstep(40.,220.,fd));
    if(h<.1){float dp=.1-h;vec2 q=p*.085;float ca=min(texture2D(tW,q+uT*.012).b,texture2D(tW,q*1.23-uT*vec2(.011,.015)+.4).b);col+=col*pow(ca,3.2)*3.6*mix(.35,1.3,a.r)*smoothstep(.0,.6,dp)*exp(-dp*.35)*uDay;col*=exp(-dp*vec3(.62,.12,.085)*1.35);rgh=.9;}
+   ${MAP?'float ash=smoothstep(44.,70.,h+(b.r-.5)*12.)*(1.-G);col=mix(col,vec3(.075,.068,.062)*(.65+.7*c.g)*(.8+.4*a.r),ash);rgh=mix(rgh,.97,ash);':''}
    diffuseColor.rgb=col;`});
   const CH=16,cs=(GN-1)/CH,grp=new THREE.Group();
   for(let cz=0;cz<CH;cz++)for(let cx=0;cx<CH;cx++){const n=cs/step+1,P=new Float32Array(n*n*3),N=new Float32Array(n*n*3),I=[];let mx=-99;
@@ -4174,8 +4181,8 @@ function buildPlants(scene,q){
   /* Allee an der Strandstraße */
   for(let i=20;i<RN;i+=13){const a=(Math.atan2(R.z[i],R.x[i])+TAU)%TAU;if(a<.8||a>2.5)continue;for(const s of[-1,1]){if(rnd()<.3)continue;const o=s*(HW+rr(3,4.2)),x=R.x[i]+R.tz[i]*o,z=R.z[i]-R.tx[i]*o;if(connD(x,z)<CW+4)continue;palms[s>0?1:0].push({x,z,y:terrH(x,z)-.15,r:Math.atan2(R.tx[i],R.tz[i])+(rnd()-.5)*1.5,s:rr(.95,1.2),c:1});solid(x,z,.42)}}
   CPALM.forEach(([x,z,y],i)=>{palms[0].push({x,z,y,r:rnd()*TAU,s:rr(.95,1.15),c:1});solid(x,z,.4)});for(const[x,z,y]of CTREE){const s=rr(.8,1.25);trees.push({x,z,y,r:rnd()*TAU,s,c:rr(.8,1.2)});solid(x,z,.42*s)}
-  g=0;while(trees.length<[280,520,900][q]&&g++<20000){const x=rr(-400,400),z=rr(-400,400),gm=bil(GM,x,z);if(gm<.7||rd(x,z)<HW+6||fbm(x*.016+3,z*.016,2)<.42)continue;const s=rr(.85,1.7);trees.push({x,z,y:terrH(x,z)-.2,r:rnd()*TAU,s,c:rr(.65,1.2)});solid(x,z,.45*s)}
-  g=0;while(bushes.length<[260,600,1100][q]&&g++<20000){const x=rr(-420,420),z=rr(-420,420),gm=bil(GM,x,z);if(gm<.35||rd(x,z)<HW+4)continue;bushes.push({x,z,y:terrH(x,z)-.2,r:rnd()*TAU,s:rr(.6,1.7),c:rr(.6,1.25)})}
+  g=0;while(trees.length<[280,520,900][q]&&g++<20000){const x=rr(-400,400),z=rr(-400,400),gm=bil(GM,x,z);if(gm<.7||rd(x,z)<HW+6||fbm(x*.016+3,z*.016,2)<.42)continue;if(MAP&&terrH(x,z)>42)continue;const s=rr(.85,1.7);trees.push({x,z,y:terrH(x,z)-.2,r:rnd()*TAU,s,c:rr(.65,1.2)});solid(x,z,.45*s)}
+  g=0;while(bushes.length<[260,600,1100][q]&&g++<20000){const x=rr(-420,420),z=rr(-420,420),gm=bil(GM,x,z);if(gm<.35||rd(x,z)<HW+4||(MAP&&terrH(x,z)>50))continue;bushes.push({x,z,y:terrH(x,z)-.2,r:rnd()*TAU,s:rr(.6,1.7),c:rr(.6,1.25)})}
   g=0;let rc=0;while(rc<[110,190,300][q]&&g++<20000){const a=rnd()*TAU,bch=a>.75&&a<2.6,ins=bch?rr(-26,110):rr(-34,60);const[x,z]=atA(a,ins);const h=terrH(x,z),d=rd(x,z);if(d<HW+5||h<-6)continue;if(bch&&ins<45&&rnd()<.82)continue;const s=bch?rr(.35,1.5):rr(.7,4.5);if(rd(x,z)<HW+2.5+s*1.3)continue;rocks[rc%3].push({x,z,y:h-s*.2,r:rnd()*TAU,rx:rr(-.3,.3),s,sy:s*rr(.7,1.3),c:rr(.75,1.2)});rc++;if(s>.5)solid(x,z,s*.85)}
   const sway=`float wk=max(0.,position.y-1.)*.011;
    #ifdef USE_INSTANCING
@@ -4198,7 +4205,7 @@ function buildPlants(scene,q){
   return{lod:L,grass:gu.uC.value}}
 
 /* ---------- Requisiten ---------- */
-const FLOAT=[],LAMPS=[];let beam;
+const FLOAT=[],LAMPS=[],LAVA=[];let beam;
 function canvasTex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
 function buildProps(scene,q){
   const all=[],glow=[],gy=(x,z)=>terrH(x,z);
@@ -4241,8 +4248,10 @@ function buildProps(scene,q){
     const c=[0xffffff,0xf2683c,0x1fa7b4][i%3];const g=merge([paint(hull,0xf7f3ea),box(1.2,.5,1.9,0xe2d6bd,0,.45,-.4),cyl(.06,.07,9,0xd8d3c6,6,0,4.6,.6),tri([0,.9,.5,0,8.9,.5,.5,1,-3.2],c),tri([0,.9,.7,0,7.6,.7,.35,1,3.3],0xfffaf0)]);const m=new THREE.Mesh(g,pm);m.position.set(Math.cos(a)*r,0,Math.sin(a)*r);m.rotation.y=rr(0,TAU);m.castShadow=false;scene.add(m);FLOAT.push(m)}
   /* Ferne Inseln */
   const far=[];for(let i=0;i<9;i++){const a=.2+i*.68+rr(-.15,.15),r=rr(1500,2100),w=rr(120,330),h=rr(45,130);const g=new THREE.ConeGeometry(1,1,40,14),p=g.attributes.position;for(let k=0;k<p.count;k++){const x=p.getX(k),z=p.getZ(k),t=p.getY(k)+.5,an=Math.atan2(z,x),n=fbm(an*2.2+i*7+9,t*3+i,4);const rad=(1-t)**.75*(.65+.7*n);p.setXYZ(k,Math.cos(an)*rad*w,t*h*(.75+.4*n)-4,Math.sin(an)*rad*w*.7)}g.computeVertexNormals();far.push(place(paint(g,0x6f6a4e,0x3f5a34),Math.cos(a)*r,0,Math.sin(a)*r,0,rnd()*6))}scene.add(new THREE.Mesh(merge(far),std({vertexColors:true,roughness:1},{key:'fx'})));
+  /* Lava im Krater */
+  let lava=null;if(MAP){const y=terrH(VX,VZ)+2.2,lm=new THREE.ShaderMaterial({uniforms:{uT:U.uT},vertexShader:'varying vec2 v;void main(){v=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;uniform float uT;void main(){float a=sin(v.x*.35+uT*.7)*sin(v.y*.4-uT*.5)+.6*sin((v.x+v.y)*.9+uT*1.3);float k=.5+.5*a;vec3 c=mix(vec3(1.3,.18,.02),vec3(3.2,1.25,.25),k*k);gl_FragColor=vec4(c,1.);}'});
+    lava=new THREE.Mesh(new THREE.CircleGeometry(24,48).rotateX(-PI/2),lm);lava.position.set(VX,y,VZ);scene.add(lava);const pl=new THREE.PointLight(0xff6a20,900,140,1.6);pl.position.set(VX,y+10,VZ);scene.add(pl);LAVA.push(VX,y,VZ)}
   return{night(n){gm.color.setScalar(n?7:1.6);pool.visible=n;beam.visible=n;beam.material.uniforms.k.value=.5}}}
-
 </script><script>
 /* Küstenrausch – Grafiktechnik: Volumenwolken, Inselschatten, Raumschatten, Lichtstrahlen, Spiegelungen */
 'use strict';
@@ -4307,14 +4316,13 @@ function makeDepthFx(){const HF={type:THREE.HalfFloatType,depthBuffer:false},a=n
    gl_FragColor=vec4(ao,vol,z,1.);}`);
   const bl=qmat({t:{value:null},px:{value:new THREE.Vector2()}},`uniform sampler2D t;uniform vec2 px;void main(){vec4 c=texture2D(t,v);float w=1.;vec2 s=c.rg;for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++){if(x==0&&y==0)continue;vec4 q=texture2D(t,v+vec2(x,y)*px);float k=exp(-abs(q.b-c.b)/(c.b*.03+.05));s+=q.rg*k;w+=k;}gl_FragColor=vec4(s/w,c.b,1.);}`);
   return{out:b,size(w,h){const k=Q===2?.6:.5;a.setSize(w*k|0,h*k|0);b.setSize(w*k|0,h*k|0)},render(r,depth,cam,vs){u.tD.value=depth;u.pi.value.copy(cam.projectionMatrixInverse);u.cw.value.copy(cam.matrixWorld);u.cpos.value.copy(cam.position);u.nf.value.set(cam.near,cam.far);u.px.value.set(1/a.width,1/a.height);u.pj.value=.5/Math.tan(cam.fov*PI/360);u.vs.value=vs;quad(r,m,a);bl.uniforms.t.value=a.texture;bl.uniforms.px.value.set(1/a.width,1/a.height);quad(r,bl,b)}}}
-
 </script><script>
 /* Küstenrausch – Stadt: Straßennetz, Häuser mit echten Räumen hinter den Fenstern, Verkehr, Fußgänger */
 'use strict';
 /* ---------- Grundriss (wird schon vom Gelände gebraucht) ---------- */
 const CY=6,XL=[-180,-120,-60,0,60,120,180],ZL=[-20,35,90,145,200],DX=60,DZ=55,SW=5.5,EDGE=9.5,CX0=XL[0]-EDGE,CX1=XL[6]+EDGE,CZ0=ZL[0]-EDGE,CZ1=ZL[4]+EDGE,CW=4.8;
-const cityD=(x,z)=>Math.hypot(Math.max(CX0-x,0,x-CX1),Math.max(CZ0-z,0,z-CZ1)),cityIn=(x,z)=>x>CX0&&x<CX1&&z>CZ0&&z<CZ1;
-const CONN=[-120,0,120].map(x=>{let b=1e9,i=0;for(let k=0;k<RN;k++)if(R.z[k]>200&&Math.abs(R.x[k]-x)<b){b=Math.abs(R.x[k]-x);i=k}return{x,z1:R.z[i],y1:R.y[i]}});
+const cityD=MAP?()=>1e4:(x,z)=>Math.hypot(Math.max(CX0-x,0,x-CX1),Math.max(CZ0-z,0,z-CZ1)),cityIn=MAP?()=>false:(x,z)=>x>CX0&&x<CX1&&z>CZ0&&z<CZ1;
+const CONN=MAP?[]:[-120,0,120].map(x=>{let b=1e9,i=0;for(let k=0;k<RN;k++)if(R.z[k]>200&&Math.abs(R.x[k]-x)<b){b=Math.abs(R.x[k]-x);i=k}return{x,z1:R.z[i],y1:R.y[i]}});
 const connAt=(x,z)=>{for(const c of CONN)if(z>CZ1-.5&&z<c.z1&&Math.abs(x-c.x)<60)return c;return null};
 const connD=(x,z)=>{const c=connAt(x,z);return c?Math.abs(x-c.x):1e3};
 function connY(c,x,z){const t=sstep(CZ1,c.z1-HW-5,z);let y=lerp(CY,c.y1,t);const r=road(x,z);if(r.i>=0)y=lerp(y,r.y,sstep(22,8,r.d));return y}
@@ -4457,7 +4465,7 @@ function makeTrack(id,P,Y,W){/* P: dichte Punktliste, geschlossen */const n0=P.l
   t.near=(x,z)=>{let b=t.map.get(Math.floor(x/5)*4096+Math.floor(z/5));if(b===undefined)return null;let m=1e9,bi=b;for(let j=-5;j<=5;j++){const q=(b+j+N)%N,d=(x-t.x[q])**2+(z-t.z[q])**2;if(d<m){m=d;bi=q}}const dx=x-t.x[bi],dz=z-t.z[bi];return{i:bi,lat:dx*t.tz[bi]-dz*t.tx[bi],d:Math.sqrt(m),s:((bi*S+dx*t.tx[bi]+dz*t.tz[bi])%len+len)%len}};
   t.at=(s,lat,o)=>{s=((s%len)+len)%len;const f=s/S,i=Math.floor(f)%N,n=(i+1)%N,u=f-Math.floor(f);let tx=lerp(t.tx[i],t.tx[n],u),tz=lerp(t.tz[i],t.tz[n],u);const l=Math.hypot(tx,tz);tx/=l;tz/=l;o.x=lerp(t.x[i],t.x[n],u)+tz*lat;o.z=lerp(t.z[i],t.z[n],u)-tx*lat;o.y=lerp(t.y[i],t.y[n],u);o.yaw=Math.atan2(tx,tz);o.k=t.k[i];o.slope=(t.y[n]-t.y[i])/S;o.w=t.w[i];return o};return t}
 const TRACKS=[];let TK=null;const CLOSE={on:false,m:[]};
-function buildTracks(scene){const all=[];for(let i=0;i<RN;i++)all.push([R.x[i],R.z[i],HW-1.2]);TRACKS[0]=makeTrack('insel',all);
+function buildTracks(scene){const all=[];for(let i=0;i<RN;i++)all.push([R.x[i],R.z[i],HW-1.2]);if(MAP){TRACKS[0]=TRACKS[1]=makeTrack('vulkan',all);setTrack(0,false);return}TRACKS[0]=makeTrack('insel',all);
   /* Stadt-Tour: Strand → Zufahrt Ost → Hauptstraße am Platz → Zufahrt West → Berge → Brücke */
   const ix=x=>{let b=1e9,k=0;for(let i=0;i<RN;i++)if(R.z[i]>200&&Math.abs(R.x[i]-x)<b){b=Math.abs(R.x[i]-x);k=i}return k},iA=ix(120),iB=ix(-120),of=Math.round(17/RS),P=all.slice(0,iA-of+1);
   const bez=(A,C,B)=>{for(let i=1;i<=14;i++){const u=i/14,a=1-u;P.push([a*a*A[0]+2*a*u*C[0]+u*u*B[0],a*a*A[1]+2*a*u*C[1]+u*u*B[1],lerp(A[2],B[2],u)])}},line=(x,z,w)=>P.push([x,z,w]);
@@ -4470,7 +4478,6 @@ function buildTracks(scene){const all=[];for(let i=0;i<RN;i++)all.push([R.x[i],R
   const bd=(x,z,ry,d)=>{const g=new THREE.Group(),y=groundH(x,z),m=new THREE.Mesh(new THREE.PlaneGeometry(8.5,1.5),am(d));m.position.y=2.1;g.add(m);const p=new THREE.Mesh(merge([box(8.8,1.8,.12,0x15181a,0,2.1,-.09),box(.14,1.4,.14,0x2a2e31,-3.6,.7,-.1),box(.14,1.4,.14,0x2a2e31,3.6,.7,-.1)]),std({vertexColors:true,roughness:.6},{key:'prop2'}));p.castShadow=true;g.add(p);g.position.set(x,y,z);g.rotation.y=ry;scene.add(g);CLOSE.m.push(g)};
   const q=iA+Math.round(11/RS);bd(R.x[q],R.z[q],Math.atan2(-R.tx[q],-R.tz[q]),1);bd(120,80.5,0,-1);bd(-129.5,90,PI/2,-1);{const i=iB,nx=R.tz[i],nz=-R.tx[i];bd(R.x[i]+nx*(HW+3),R.z[i]+nz*(HW+3),PI,1)}setTrack(1,false)}
 function setTrack(i,race){TK=TRACKS[i];CLOSE.on=race&&i===1;for(const m of CLOSE.m)m.visible=CLOSE.on}
-
 </script><script>
 /* Küstenrausch – Figuren: als Distanzfeld modelliert und zu glatten Netzen verarbeitet */
 'use strict';
@@ -4595,7 +4602,6 @@ function buildBody(o,poseN,low){const g=new THREE.Group(),p=POSE[poseN],W=[1,.88
 function buildChar(o,pose,low){const g=new THREE.Group(),b=buildBody(o,pose,low),h=buildHead(o,low);h.position.set(0,1.655,.005);h.scale.setScalar(1.11);const t=new THREE.Group();t.add(b,h);if(pose==='sit')t.position.y=-.94;g.add(t);g.userData={head:h,body:t,blink:rr(1,4),t:rnd()*9};return g}
 function animChar(g,dt,look=0,nod=0){const u=g.userData;u.t+=dt;u.blink-=dt;const h=u.head,k=u.blink<.16?Math.sin(clamp(u.blink/.16,0,1)*PI):0;if(u.blink<0)u.blink=rr(1.8,5);for(const l of h.userData.lids)l.rotation.x=lerp(-.55,.62,k);h.rotation.y+=(look-h.rotation.y)*Math.min(1,dt*5);h.rotation.x+=(nod+Math.sin(u.t*.9)*.015-h.rotation.x)*Math.min(1,dt*6);h.rotation.z=Math.sin(u.t*.6)*.015;for(const e of h.userData.eyes)e.rotation.y=clamp(look*.5,-.35,.35);u.body.scale.y=1+Math.sin(u.t*1.7)*.0016}
 const freeObj=g=>g.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose()}});
-
 </script><script>
 /* Küstenrausch – Roadster & Schildkröten */
 'use strict';
@@ -4680,7 +4686,6 @@ function turtleParts(lo){const sh=new THREE.SphereGeometry(1,lo?14:40,lo?6:20,0,
 let TP=null;
 function makeTurtle(){if(!TP){const[a,b]=shellTex();TP={...turtleParts(),ms:phy({map:a,bumpMap:b,bumpScale:5,roughness:.42,clearcoat:.55,clearcoatRoughness:.25},{key:'shell',flatN:true,color:'float al=texture2D(tN,vO.xz*1.3).r;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.14,.05),smoothstep(.55,.8,al)*.5);'}),mk:phy({color:0xffffff,roughness:.5,clearcoat:.3},{key:'tskin',color:'vec3 q=vO;vec2 u=mix(q.xz,q.xy,step(.5,abs(vWN.z)))*4.2;float v=texture2D(tN,u).b;vec3 c=mix(vec3(.62,.56,.36),vec3(.085,.085,.055),smoothstep(.06,.22,v));c*=.8+.5*texture2D(tN,u*2.).g;diffuseColor.rgb=c;nP=vec3(-.35*(1.-smoothstep(.05,.2,v)));'}),mb:std({color:0xcdb988,roughness:.7},{key:'fx'}),me:phy({color:0x060504,roughness:.05,clearcoat:1},{key:'fx'})}}
   const g=new THREE.Group(),b=new THREE.Group();g.add(b);const m=(q,t,p=b)=>{const k=new THREE.Mesh(q,t);k.castShadow=k.receiveShadow=true;p.add(k);return k};m(TP.sh,TP.ms);m(TP.bel,TP.mb);const h=new THREE.Group();m(TP.hd,TP.mk,h);m(TP.ey,TP.me,h);b.add(h);const F=[];for(const[x,z,f,s]of[[.2,.36,1,1],[-.2,.36,1,-1],[.18,-.38,0,1],[-.18,-.38,0,-1]]){const k=new THREE.Group();const q=m(f?TP.ff:TP.rf,TP.mk,k);q.scale.x=1;k.scale.x=s;k.position.set(x,.135,z);b.add(k);F.push(k)}return{g,b,h,F}}
-
 </script><script>
 /* Küstenrausch – Spielablauf, Fahrphysik, Gegner, Kamera, Bildeffekte, Bedienung */
 'use strict';
@@ -4697,7 +4702,7 @@ const canvas=$('c');let sky,farShadow,cube,renderer,scene,cam,sun,spot,envUpdate
 function setTime(id){timeId=id;store.set('time',id);const t=TIMES[id],e=t.el*PI/180;U.uSunDir.value.set(Math.cos(t.az)*Math.cos(e),Math.sin(e),Math.sin(t.az)*Math.cos(e)).normalize();
   for(const[a,b]of[['uSunCol','sun'],['uZen','zen'],['uMid','mid'],['uHor','hor'],['uGlow','glow'],['uCloudL','cl'],['uCloudD','cd'],['uDeep','deep'],['uShal','shal']])U[a].value.setRGB(...t[b]);
   U.uCloud.value=t.cloud;U.uFog.value=t.fog;U.uWaterL.value=t.wl;U.uDay.value=t.day;U.uStars.value=t.night||0;night=!!t.night;expo=t.ex;
-  sun.color.copy(U.uSunCol.value);sun.intensity=PI;scene.environmentIntensity=id==='nacht'?1.15:1.35;farShadow();sky.full();props.night(night);CITY.night(night,id);envUpdate();if(cars[0]){sunFollow();cube.full(cars[0])}spot.visible=night;for(const c of cars)c.m.pm.userData.u.uLt.value=night?1:0;document.querySelectorAll('#sTime button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===id))}
+  sun.color.copy(U.uSunCol.value);sun.intensity=PI;scene.environmentIntensity=id==='nacht'?1.15:1.35;farShadow();sky.full();props.night(night);if(CITY)CITY.night(night,id);envUpdate();if(cars[0]){sunFollow();cube.full(cars[0])}spot.visible=night;for(const c of cars)c.m.pm.userData.u.uLt.value=night?1:0;document.querySelectorAll('#sTime button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===id))}
 
 /* ---------- Nachbearbeitung: HDR, Bloom, Sonnenstrahlen, Farbkurve ---------- */
 function makePost(){
@@ -4834,12 +4839,12 @@ function toMenu(){mode='menu';msg('');$('cnt').textContent='';for(const i of['hu
 function toEdit(){mode='edit';$('menu').hidden=true;$('edit').hidden=false;camInit=true;tab(0)}
 function start(m){snd.start();mode=m;setTrack(m==='race'?trk:0,m==='race');best=store.get('best_'+TK.id,null);$('menu').hidden=$('end').hidden=$('edit').hidden=true;$('hud').hidden=false;if(coarse)document.body.classList.add('touch');hero.visible=false;const p=cars[0];p.m.drv.visible=true;finished=false;raceT=lapT=0;curLap=0;lastLap=0;found=0;p.nit=1;for(const t of turtles)t.met=0;
   const slot=[[0,-34,-2.7],[1,-10,2.7],[2,-16,-2.7],[3,-22,2.7],[4,-28,-2.7],[5,-40,2.7]];for(const[i,s,l]of slot){const c=cars[i];if(!c)continue;if(i){c.m.g.visible=m==='race';c.s=s;c.lat=l;c.bias=rr(-1.4,1.4);c.sv=0;c.push=0;c.fin=0}c.put(m==='free'&&!i?20:s,l);c.prog=m==='free'&&!i?20:s;c.gy0=c.y;c.steer=0}
-  if(m==='free'){p.x=-2.5;p.z=62;p.yaw=0;p.pit=p.rol=0;p.y=p.gy0=groundH(p.x,p.z)}count=m==='race'?3.6:0;camInit=true;camMode=0;msg(m==='free'?'Ab durch die Stadt!':'');hud.tur();$('cnt').textContent=''}
+  if(m==='free'&&!MAP){p.x=-2.5;p.z=62;p.yaw=0;p.pit=p.rol=0;p.y=p.gy0=groundH(p.x,p.z)}count=m==='race'?3.6:0;camInit=true;camMode=0;msg(m==='free'?(MAP?'Auf zum Vulkan!':'Ab durch die Stadt!'):'');hud.tur();$('cnt').textContent=''}
 function reset(){const p=cars[0];if(mode==='free'&&paved(p.x,p.z)){const[x,z,y]=cityIn(p.x,p.z)?cityLane(p.x,p.z,p.yaw):[connAt(p.x,p.z).x,p.z,0];p.x=x;p.z=z;p.yaw=y;p.vx=p.vz=p.vy=p.yr=p.pit=p.rol=0;p.y=p.gy0=groundH(x,z);camInit=true;return}p.put(p.ls,0);p.gy0=p.y;camInit=true}
 function finish(){finished=true;const p=cars[0];p.fin=raceT;const rows=cars.map(c=>({n:c===p?'Du':c.name,me:c===p,t:c.fin||raceT+Math.max(0,(laps*TK.len-c.prog)/Math.max(c.sv||50,48))})).sort((a,b)=>a.t-b.t);const r=rows.findIndex(x=>x.me)+1;setTimeout(()=>{if(mode!=='race')return;$('eh').textContent=r===1?'Sieg!':'Platz '+r;const ol=$('el');ol.textContent='';rows.forEach((x,i)=>{const li=document.createElement('li');if(x.me)li.className='me';for(const s of[`${i+1}. ${x.n}`,fmt(x.t)]){const e=document.createElement('span');e.textContent=s;li.append(e)}ol.append(li)});$('end').hidden=false},2200);msg('Ziel!');snd.ding()}
 let msgT=0;function msg(t){$('msg').textContent=t;$('msg').style.opacity=t?1:0;msgT=2.4}
 const hud={tur(){$('tur').textContent=`Schildkröten ${found} von 8`},draw(){const p=cars[0];$('kmh').textContent=Math.round(Math.hypot(p.vx,p.vz)*3.6);$('nit').firstElementChild.style.transform=`scaleX(${p.nit.toFixed(3)})`;if(mode==='race'){const r=cars.filter(c=>c!==p&&c.prog>p.prog).length+1;$('pos').innerHTML=`${hud.fp=finished?hud.fp||r:r}<small> / ${cars.length}</small>`;$('lap').textContent=`Runde ${clamp(curLap+1,1,laps)} von ${laps}`;$('tim').textContent=fmt(finished?p.fin:raceT)}else{$('pos').textContent='';$('lap').textContent=best?`Bestzeit ${fmt(best)}`:'Freie Fahrt';$('tim').textContent=fmt(lapT)}this.map()},
- map(){const c=$('map').getContext('2d'),S=208,k=S/(WS*.78);c.clearRect(0,0,S,S);c.lineJoin='round';const path=()=>{c.beginPath();for(let i=0;i<TK.N;i+=6)c[i?'lineTo':'moveTo'](S/2+TK.x[i]*k,S/2+TK.z[i]*k);c.closePath()};path();c.strokeStyle='#06232acc';c.lineWidth=12;c.stroke();path();c.strokeStyle='#ffe9c4';c.lineWidth=5;c.stroke();c.strokeStyle='#8fd3d8cc';c.lineWidth=2.2;c.beginPath();for(const x of XL){c.moveTo(S/2+x*k,S/2+ZL[0]*k);c.lineTo(S/2+x*k,S/2+ZL[4]*k)}for(const z of ZL){c.moveTo(S/2+XL[0]*k,S/2+z*k);c.lineTo(S/2+XL[6]*k,S/2+z*k)}for(const q of CONN){c.moveTo(S/2+q.x*k,S/2+ZL[4]*k);c.lineTo(S/2+q.x*k,S/2+q.z1*k)}c.stroke();for(const t of turtles)if(!t.met){c.fillStyle='#46e08f';c.beginPath();c.arc(S/2+t.x*k,S/2+t.z*k,4,0,7);c.fill()}for(let i=cars.length-1;i>=0;i--){const q=cars[i];if(i&&mode!=='race')continue;c.fillStyle=i?'#fff':'#ff5432';c.beginPath();c.arc(S/2+q.x*k,S/2+q.z*k,i?5:8,0,7);c.fill();if(!i){c.strokeStyle='#fff';c.lineWidth=2.5;c.stroke()}}}};
+ map(){const c=$('map').getContext('2d'),S=208,k=S/(WS*.78);c.clearRect(0,0,S,S);c.lineJoin='round';const path=()=>{c.beginPath();for(let i=0;i<TK.N;i+=6)c[i?'lineTo':'moveTo'](S/2+TK.x[i]*k,S/2+TK.z[i]*k);c.closePath()};path();c.strokeStyle='#06232acc';c.lineWidth=12;c.stroke();path();c.strokeStyle='#ffe9c4';c.lineWidth=5;c.stroke();if(!MAP){c.strokeStyle='#8fd3d8cc';c.lineWidth=2.2;c.beginPath();for(const x of XL){c.moveTo(S/2+x*k,S/2+ZL[0]*k);c.lineTo(S/2+x*k,S/2+ZL[4]*k)}for(const z of ZL){c.moveTo(S/2+XL[0]*k,S/2+z*k);c.lineTo(S/2+XL[6]*k,S/2+z*k)}for(const q of CONN){c.moveTo(S/2+q.x*k,S/2+ZL[4]*k);c.lineTo(S/2+q.x*k,S/2+q.z1*k)}c.stroke()}else{c.fillStyle='#ff6a20';c.beginPath();c.arc(S/2+VX*k,S/2+VZ*k,6,0,7);c.fill()}for(const t of turtles)if(!t.met){c.fillStyle='#46e08f';c.beginPath();c.arc(S/2+t.x*k,S/2+t.z*k,4,0,7);c.fill()}for(let i=cars.length-1;i>=0;i--){const q=cars[i];if(i&&mode!=='race')continue;c.fillStyle=i?'#fff':'#ff5432';c.beginPath();c.arc(S/2+q.x*k,S/2+q.z*k,i?5:8,0,7);c.fill();if(!i){c.strokeStyle='#fff';c.lineWidth=2.5;c.stroke()}}}};
 
 /* ---------- Kamera ---------- */
 const fwd=new V3(),cp=new V3(),ct=new V3(),tp=new V3(),tt=new V3();let camInit=true,fov=60,camA=0,zoom=0;
@@ -4857,7 +4862,8 @@ let pend=0;function applyLook(part){store.set('look',look);const p=cars[0];p.m.s
 let dirty=false;
 function bindUI(){$('tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(+b.dataset.k)};$('rows').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.parentNode.dataset.o;look[k]=+b.dataset.v;b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));applyLook(k)};
   $('bRnd').onclick=()=>{Object.assign(look,rndLook());tab(curTab);applyLook()};$('bDone').onclick=()=>{if(dirty){cars[0].m.setDriver(look,true);dirty=false}toMenu()};$('bEdit').onclick=toEdit;$('bRace').onclick=()=>start('race');$('bFree').onclick=()=>start('free');$('bAgain').onclick=()=>start('race');$('bMenu').onclick=$('bPau').onclick=toMenu;$('bCam').onclick=()=>{camMode=(camMode+1)%3};$('bRes').onclick=()=>playing()&&reset();const sb=$('bSnd'),sy=()=>{sb.style.opacity=snd.mute?.45:1;sb.setAttribute('aria-pressed',!snd.mute)};sb.onclick=()=>{snd.toggle();sy()};sy();
-  $('sTrk').innerHTML=['Strand-Tour','Stadt-Tour'].map((n,i)=>`<button data-v="${i}" aria-pressed="${i===trk}">${n}</button>`).reverse().join('');$('sTrk').onclick=e=>{const b=e.target.closest('button');if(!b)return;trk=+b.dataset.v;store.set('trk',trk);for(const x of $('sTrk').children)x.setAttribute('aria-pressed',x===b)};$('sTime').innerHTML=Object.entries(TIMES).map(([k,t])=>`<button data-v="${k}" aria-pressed="${k===timeId}">${t.n}</button>`).join('');$('sTime').onclick=e=>{const b=e.target.closest('button');if(b)setTime(b.dataset.v)};$('sQ').innerHTML=['Flüssig','Schön','Ultra'].map((n,i)=>`<button data-v="${i}" aria-pressed="${i===Q}">${n}</button>`).join('');$('sQ').onclick=e=>{const b=e.target.closest('button');if(b&&+b.dataset.v!==Q){store.set('q',+b.dataset.v);location.reload()}};
+  $('sTrk').innerHTML=['Strand-Tour','Stadt-Tour'].map((n,i)=>`<button data-v="${i}" aria-pressed="${i===trk}">${n}</button>`).reverse().join('');$('sTrk').onclick=e=>{const b=e.target.closest('button');if(!b)return;trk=+b.dataset.v;store.set('trk',trk);for(const x of $('sTrk').children)x.setAttribute('aria-pressed',x===b)};$('sMap').innerHTML=['Küste','Vulkan'].map((n,i)=>`<button data-v="${i}" aria-pressed="${i===MAP}">${n}</button>`).join('');$('sMap').onclick=e=>{const b=e.target.closest('button');if(b&&+b.dataset.v!==MAP){store.set('map',+b.dataset.v);location.reload()}};if(MAP){$('bRace').hidden=true;$('sTrk').hidden=true}
+  $('sTime').innerHTML=Object.entries(TIMES).map(([k,t])=>`<button data-v="${k}" aria-pressed="${k===timeId}">${t.n}</button>`).join('');$('sTime').onclick=e=>{const b=e.target.closest('button');if(b)setTime(b.dataset.v)};$('sQ').innerHTML=['Flüssig','Schön','Ultra'].map((n,i)=>`<button data-v="${i}" aria-pressed="${i===Q}">${n}</button>`).join('');$('sQ').onclick=e=>{const b=e.target.closest('button');if(b&&+b.dataset.v!==Q){store.set('q',+b.dataset.v);location.reload()}};
   let dx=null;canvas.addEventListener('pointerdown',e=>{dx=e.clientX});addEventListener('pointermove',e=>{if(dx!==null&&mode==='edit'){heroYaw+=(e.clientX-dx)*.011;dx=e.clientX}});addEventListener('pointerup',()=>dx=null);bindTouch()}
 
 /* ---------- Bildgröße & Takt ---------- */
@@ -4882,10 +4888,9 @@ async function boot(){const bar=$('bar').firstElementChild,say=async(p,t)=>{bar.
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(Q>0){store.set('q',Q-1);setTimeout(()=>location.reload(),400)}else{$('load').hidden=false;$('lt').textContent='Die Grafikkarte hat abgebrochen. Bitte lade die Seite neu.'}});
   try{renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.NoToneMapping;renderer.outputColorSpace=THREE.LinearSRGBColorSpace;renderer.info.autoReset=true;scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(60,1,.12,4200);
   sun=new THREE.DirectionalLight(0xffffff,PI);sun.castShadow=true;sun.shadow.mapSize.setScalar([1024,2048,coarse?3072:4096][Q]);sun.shadow.radius=2;scene.add(sun,sun.target);spot=new THREE.SpotLight(0xffe6c0,210,95,.50,.65,1.7);scene.add(spot,spot.target);
-  await say(8,'Sand und Wellen …');const T=makeTextures();U.tN.value=T.N;U.tM.value=T.M;U.tW.value=T.W;await say(22,'Insel wird geformt …');buildHeights();await say(34,'Straße wird asphaltiert …');buildTerrain(scene,Q===0?2:1);buildRoad(scene);await say(42,'Stadt wird gebaut …');buildCity(scene,Q);await say(50,'Palmen werden gepflanzt …');plants=buildPlants(scene,Q);await say(54,'Strandbar öffnet …');props=buildProps(scene,Q);buildTracks(scene);sky=makeClouds(renderer);farShadow=makeFarShadow(renderer,scene,cam,sun);cube=makeCube(renderer,scene);envUpdate=buildSky(scene,renderer);water=buildWater(scene,Q===2);cube.sea=water;makeFx();makeGulls();HID.push(gulls,parts.m);await say(62,'Schildkröten schlüpfen …');spawnTurtles();
+  await say(8,'Sand und Wellen …');const T=makeTextures();U.tN.value=T.N;U.tM.value=T.M;U.tW.value=T.W;await say(22,'Insel wird geformt …');buildHeights();await say(34,'Straße wird asphaltiert …');buildTerrain(scene,Q===0?2:1);buildRoad(scene);await say(42,MAP?'Vulkan brodelt …':'Stadt wird gebaut …');if(!MAP)buildCity(scene,Q);await say(50,'Palmen werden gepflanzt …');plants=buildPlants(scene,Q);await say(54,'Strandbar öffnet …');props=buildProps(scene,Q);buildTracks(scene);sky=makeClouds(renderer);farShadow=makeFarShadow(renderer,scene,cam,sun);cube=makeCube(renderer,scene);envUpdate=buildSky(scene,renderer);water=buildWater(scene,Q===2);cube.sea=water;makeFx();makeGulls();HID.push(gulls,parts.m);await say(62,'Schildkröten schlüpfen …');spawnTurtles();
   await say(70,'Deine Figur wird modelliert …');cars.push(new Car('Du',look,OPT.car[look.car],true));hero=buildChar(look,'stand',Q===0);scene.add(hero);DYN.push(hero);for(let i=0;i<RIV.length;i++){await say(76+i*3,RIV[i][0]+' steigt ein …');const c=new Car(RIV[i][0],LK[i],RIV[i][2],true);c.skill=RIV[i][1];c.s=c.lat=c.sv=c.push=c.bias=0;c.m.g.visible=false;cars.push(c)}
   post=makePost();dMax=Math.min(devicePixelRatio||1,[1,1.6,2][Q]);dpr=coarse?Math.min(dMax,[.85,1.25,1.7][Q]):dMax;bindUI();addEventListener('resize',resize);resize();await say(94,'Sonne geht auf …');setTime(TIMES[timeId]?timeId:'abend');toMenu();step(.016);if(renderer.compileAsync)await Promise.race([renderer.compileAsync(scene,cam),new Promise(r=>setTimeout(r,9000))]);post.render(0);$('load').hidden=true;last=performance.now();requestAnimationFrame(frame)}catch(e){console.error(e);$('lt').textContent='Beim Laden ging etwas schief: '+e.message}}
 boot();
-
 </script>
 </body></html>
